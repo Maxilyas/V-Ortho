@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+dist-ssr/
+
+# Données locales (NE JAMAIS COMMITER — données de santé)
+apps/engine/data/
+*.db
+*.salt
+
+# Divers
+.DS_Store
+*.log

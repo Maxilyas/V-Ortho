@@ -1,0 +1,223 @@
+import { useEffect, useState } from "react";
+import * as API from "./api";
+import { Recorder } from "./audio";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+// --- Mini routeur par hash (#/, #/patient/:id, #/session/:id?pid=:pid) ---
+function useHashRoute() {
+  const [hash, setHash] = useState(location.hash || "#/");
+  useEffect(() => {
+    const f = () => setHash(location.hash || "#/");
+    addEventListener("hashchange", f);
+    return () => removeEventListener("hashchange", f);
+  }, []);
+  return hash;
+}
+const go = (h: string) => { location.hash = h; };
+
+function NoteMd({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <div className="md">
+      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+    </div>
+  );
+}
+
+export function App() {
+  const path = useHashRoute().replace(/^#/, "");
+  const mSession = path.match(/^\/session\/(\d+)/);
+  const mPatient = path.match(/^\/patient\/(\d+)/);
+
+  let view = <PatientsView />;
+  if (mSession) {
+    const pid = Number(new URLSearchParams(path.split("?")[1] || "").get("pid"));
+    view = <SessionView sessionId={Number(mSession[1])} patientId={pid} />;
+  } else if (mPatient) {
+    view = <PatientView patientId={Number(mPatient[1])} />;
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand" onClick={() => go("/")}>🩺 V-Ortho</span>
+        <span className="local">● 100% local</span>
+      </header>
+      <main className="wrap">{view}</main>
+    </div>
+  );
+}
+
+// --- Liste des patients ---
+function PatientsView() {
+  const [patients, setPatients] = useState<API.Patient[]>([]);
+  const [prenom, setPrenom] = useState("");
+  const [nom, setNom] = useState("");
+  const load = () => API.getPatients().then(setPatients).catch(() => {});
+  useEffect(() => { load(); }, []);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nom.trim()) return;
+    await API.createPatient({ prenom, nom });
+    setPrenom(""); setNom(""); load();
+  };
+
+  return (
+    <>
+      <h1>Patients</h1>
+      <form className="card row" onSubmit={add}>
+        <input placeholder="Prénom" value={prenom} onChange={(e) => setPrenom(e.target.value)} />
+        <input placeholder="Nom" value={nom} onChange={(e) => setNom(e.target.value)} />
+        <button>+ Ajouter</button>
+      </form>
+      <div className="list">
+        {patients.map((p) => (
+          <div key={p.id} className="card item" onClick={() => go(`/patient/${p.id}`)}>
+            <strong>{p.nom} {p.prenom}</strong>
+            <span className="chev">›</span>
+          </div>
+        ))}
+        {patients.length === 0 && <p className="muted">Aucun patient — ajoutez-en un.</p>}
+      </div>
+    </>
+  );
+}
+
+// --- Dossier patient : séances ---
+function PatientView({ patientId }: { patientId: number }) {
+  const [patient, setPatient] = useState<API.Patient>();
+  const [sessions, setSessions] = useState<API.Session[]>([]);
+  const [type, setType] = useState("seance");
+  useEffect(() => {
+    API.getPatient(patientId).then(setPatient).catch(() => {});
+    API.getSessions(patientId).then(setSessions).catch(() => {});
+  }, [patientId]);
+
+  const newSession = async () => {
+    const s = await API.createSession(patientId, type);
+    go(`/session/${s.id}?pid=${patientId}`);
+  };
+
+  return (
+    <>
+      <button className="back" onClick={() => go("/")}>← Patients</button>
+      <h1>{patient ? `${patient.nom} ${patient.prenom}` : "…"}</h1>
+      <div className="card row">
+        <select value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="seance">Compte-rendu de séance</option>
+          <option value="bilan">Bilan initial</option>
+          <option value="smart">Objectifs SMART</option>
+          <option value="libre">Note libre</option>
+        </select>
+        <button onClick={newSession}>+ Nouvelle séance</button>
+      </div>
+      <h2>Historique</h2>
+      <div className="list">
+        {sessions.map((s) => (
+          <div key={s.id} className="card item" onClick={() => go(`/session/${s.id}?pid=${patientId}`)}>
+            <span>{s.date_session}</span>
+            <span className="tag">{s.type}</span>
+          </div>
+        ))}
+        {sessions.length === 0 && <p className="muted">Aucune séance.</p>}
+      </div>
+    </>
+  );
+}
+
+// --- Séance : dictée/saisie -> mise en forme IA -> enregistrement ---
+function SessionView({ sessionId, patientId }: { sessionId: number; patientId: number }) {
+  const [raw, setRaw] = useState("");
+  const [partial, setPartial] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [rec, setRec] = useState<Recorder>();
+  const [template, setTemplate] = useState("seance");
+  const [formatted, setFormatted] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState("");
+  const [err, setErr] = useState("");
+  const [notes, setNotes] = useState<API.Note[]>([]);
+
+  const loadNotes = () => API.getNotes(sessionId).then(setNotes).catch(() => {});
+  useEffect(() => { loadNotes(); }, [sessionId]);
+
+  const startRec = async () => {
+    setErr("");
+    const r = new Recorder(
+      (t) => setPartial(t),
+      (t) => { setRaw((prev) => (prev ? prev + " " : "") + t); setPartial(""); },
+      (t) => setInfo(t),
+      (e) => setErr(e),
+    );
+    try { await r.start(); setRec(r); setRecording(true); }
+    catch (e: any) { setErr(e.message); }
+  };
+  const stopRec = async () => { await rec?.stop(); setRecording(false); setPartial(""); };
+
+  const doFormat = async () => {
+    if (!raw.trim()) { setErr("Aucun texte à mettre en forme."); return; }
+    setBusy(true); setErr(""); setFormatted("⏳ Génération en cours…");
+    try {
+      const r = await API.formatNote({ template, text: raw });
+      setFormatted(r.note);
+    } catch (e: any) { setErr(e.message); setFormatted(""); }
+    finally { setBusy(false); }
+  };
+
+  const save = async () => {
+    await API.createNote({
+      session_id: sessionId, source: recording ? "vocal" : "texte",
+      contenu_brut: raw, contenu_formate: formatted, template,
+    });
+    setRaw(""); setFormatted(""); setInfo(""); loadNotes();
+  };
+
+  return (
+    <>
+      <button className="back" onClick={() => go(`/patient/${patientId}`)}>← Dossier</button>
+      <h1>Séance</h1>
+      <div className="grid2">
+        <div className="card">
+          <div className="row between">
+            <strong>Saisie</strong>
+            <button className={recording ? "rec on" : "rec"} onClick={recording ? stopRec : startRec}>
+              {recording ? "⏹️ Stop" : "🎙️ Dicter"}
+            </button>
+          </div>
+          <textarea value={raw} onChange={(e) => setRaw(e.target.value)}
+            placeholder="Dictez (bouton micro) ou tapez la séance…" />
+          {partial && <p className="partial">{partial}</p>}
+          {info && <p className="muted small">{info}</p>}
+          <div className="row">
+            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="seance">Compte-rendu de séance</option>
+              <option value="bilan">Bilan initial</option>
+              <option value="smart">Objectifs SMART</option>
+            </select>
+            <button onClick={doFormat} disabled={busy}>✨ Mettre en forme via IA</button>
+          </div>
+          {err && <p className="err">{err}</p>}
+        </div>
+        <div className="card">
+          <div className="row between">
+            <strong>Compte-rendu <em>(brouillon à valider)</em></strong>
+            {formatted && !busy && <button onClick={save}>💾 Enregistrer</button>}
+          </div>
+          <div>{busy ? <p className="muted">{formatted}</p> : <NoteMd text={formatted} />}</div>
+        </div>
+      </div>
+      <h2>Notes enregistrées</h2>
+      <div className="list">
+        {notes.map((n) => (
+          <div key={n.id} className="card">
+            <div className="muted small">{n.cree_le} · {n.source} · {n.template}</div>
+            <NoteMd text={n.contenu_formate || n.contenu_brut} />
+          </div>
+        ))}
+        {notes.length === 0 && <p className="muted">Aucune note enregistrée.</p>}
+      </div>
+    </>
+  );
+}

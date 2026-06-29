@@ -1,0 +1,8 @@
+# Moteur local V-Ortho (sidecar) — venv Python 3.11/3.12/3.13 (PAS 3.14)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+faster-whisper>=1.1.0
+numpy>=1.26
+websockets>=12.0
+httpx>=0.27
+cryptography>=43

@@ -1,0 +1,7 @@
+# Sidecar STT — spike V-Ortho
+# A installer dans un venv Python 3.11/3.12/3.13 (PAS 3.14 : pas encore de wheels ML)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+faster-whisper>=1.1.0
+numpy>=1.26
+websockets>=12.0

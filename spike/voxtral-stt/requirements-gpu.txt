@@ -1,0 +1,10 @@
+# Accélération GPU (optionnelle) pour faster-whisper sous Windows.
+# Fournit les DLL CUDA 12 (cuBLAS/cuDNN) que la wheel ctranslate2 ne contient pas.
+# Le code (engines/whisper_engine.py -> _register_cuda_dll_dirs) les détecte automatiquement.
+#
+#   .\.venv\Scripts\python.exe -m pip install -r requirements-gpu.txt
+#
+# Puis relancer avec WHISPER_DEVICE non forcé (auto) : le moteur sondera le GPU,
+# et n'utilisera CUDA que s'il fonctionne réellement (sinon repli CPU automatique).
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
