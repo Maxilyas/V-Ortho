@@ -1,12 +1,12 @@
-# [EXPÉRIMENTAL] Lance Voxtral-Mini-4B-Realtime via vLLM dans WSL2 (Ubuntu).
+# [EXPERIMENTAL] Lance Voxtral-Mini-4B-Realtime via vLLM dans WSL2 (Ubuntu).
 #
-# Prérequis :
-#   - WSL2 Ubuntu avec accès GPU (drivers NVIDIA récents -> OK chez toi)
-#   - 1er lancement : télécharge ~18 Go de poids + compile (long)
+# Prerequis :
+#   - WSL2 Ubuntu avec acces GPU (drivers NVIDIA recents)
+#   - 1er lancement : telecharge ~18 Go de poids + compile (long)
 #
-# ⚠️ VRAM : la RTX 3080 a 10 Go, vLLM en recommande >= 16 Go.
-#    On réduit max-model-len et max-num-seqs pour tenter de tenir. Peut OOM :
-#    si ça plante, baisse encore --max-model-len (ex. 4000) ou --gpu-memory-utilization.
+# VRAM : la RTX 3080 a 10 Go, vLLM en recommande >= 16 Go.
+#   On reduit max-model-len et max-num-seqs pour tenter de tenir. Peut OOM :
+#   si ca plante, baisse encore --max-model-len (ex. 4000) ou --gpu-memory-utilization.
 #
 # Le sidecar se connecte ensuite sur ws://localhost:8000/v1/realtime :
 #   $env:STT_ENGINE = "voxtral"; scripts\run-server.ps1
@@ -28,5 +28,5 @@ VLLM_DISABLE_COMPILE_CACHE=1 vllm serve mistralai/Voxtral-Mini-4B-Realtime-2602 
   --host 0.0.0.0 --port 8000
 '@
 
-Write-Host "Lancement de vLLM/Voxtral dans WSL (Ubuntu)…" -ForegroundColor Cyan
+Write-Host "Lancement de vLLM/Voxtral dans WSL (Ubuntu)..." -ForegroundColor Cyan
 wsl -d Ubuntu bash -lc $cmd

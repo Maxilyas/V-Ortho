@@ -1,9 +1,9 @@
-# Lance le front PWA V-Ortho (Vite) sur :5173, proxifié vers le moteur :8008.
+# Lance le front PWA V-Ortho (Vite) sur :5173, proxifie vers le moteur :8008.
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\..\apps\web"
 
 if (-not (Test-Path node_modules)) {
-  Write-Host "Installation des dépendances npm…" -ForegroundColor Cyan
+  Write-Host "Installation des dependances npm..." -ForegroundColor Cyan
   npm install
 }
 
