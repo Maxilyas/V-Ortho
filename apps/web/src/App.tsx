@@ -186,13 +186,16 @@ function PatientView({ patientId }: { patientId: number }) {
   );
 }
 
-// --- Séance : dictée/saisie -> mise en forme IA -> enregistrement ---
+// --- Séance : dictée / saisie / import audio -> mise en forme IA -> enregistrement ---
 function SessionView({ sessionId, patientId }: { sessionId: number; patientId: number }) {
   const [raw, setRaw] = useState("");
   const [partial, setPartial] = useState("");
   const [recording, setRecording] = useState(false);
   const [rec, setRec] = useState<Recorder>();
-  const [template, setTemplate] = useState("seance");
+  const [importing, setImporting] = useState(false);
+  const [templates, setTemplates] = useState<API.Template[]>([]);
+  const [templateKey, setTemplateKey] = useState("seance");
+  const [customPrompt, setCustomPrompt] = useState("");
   const [formatted, setFormatted] = useState("");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
@@ -200,13 +203,18 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
   const [notes, setNotes] = useState<API.Note[]>([]);
 
   const loadNotes = () => API.getNotes(sessionId).then(setNotes).catch(() => {});
-  useEffect(() => { loadNotes(); }, [sessionId]);
+  const loadTemplates = () => API.getTemplates().then(setTemplates).catch(() => {});
+  useEffect(() => { loadNotes(); loadTemplates(); }, [sessionId]);
+
+  const selected = templates.find((t) => t.key === templateKey);
+  const adhoc = templateKey === "adhoc";
+  const gabarit = adhoc ? customPrompt : (selected?.gabarit ?? "");
 
   const startRec = async () => {
     setErr("");
     const r = new Recorder(
       (t) => setPartial(t),
-      (t) => { setRaw((prev) => (prev ? prev + " " : "") + t); setPartial(""); },
+      (t) => { setRaw((p) => (p ? p + " " : "") + t); setPartial(""); },
       (t) => setInfo(t),
       (e) => setErr(e),
     );
@@ -215,20 +223,51 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
   };
   const stopRec = async () => { await rec?.stop(); setRecording(false); setPartial(""); };
 
+  const onAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true); setErr(""); setInfo(`Transcription de « ${file.name} »…`);
+    try {
+      const r = await API.transcribeAudio(file);
+      setRaw((p) => (p ? p + " " : "") + r.text);
+      setInfo(`Fichier « ${file.name} » transcrit.`);
+    } catch (e: any) {
+      setErr("Transcription audio échouée : " + e.message); setInfo("");
+    } finally { setImporting(false); e.target.value = ""; }
+  };
+
   const doFormat = async () => {
     if (!raw.trim()) { setErr("Aucun texte à mettre en forme."); return; }
+    if (adhoc && !customPrompt.trim()) { setErr("Écrivez votre prompt personnalisé."); return; }
     setBusy(true); setErr(""); setFormatted("⏳ Génération en cours…");
     try {
-      const r = await API.formatNote({ template, text: raw });
+      const r = await API.formatNote({ gabarit, template: templateKey, text: raw });
       setFormatted(r.note);
     } catch (e: any) { setErr(e.message); setFormatted(""); }
     finally { setBusy(false); }
   };
 
+  const savePrompt = async () => {
+    if (!customPrompt.trim()) return;
+    const label = window.prompt("Nom de ce prompt (pour le réutiliser) :");
+    if (!label) return;
+    const t = await API.createTemplate(label, customPrompt);
+    await loadTemplates();
+    setTemplateKey(`custom:${t.id}`);
+  };
+
+  const deletePrompt = async () => {
+    if (!selected || selected.builtin || selected.id == null) return;
+    if (!window.confirm(`Supprimer le prompt « ${selected.label} » ?`)) return;
+    await API.deleteTemplate(selected.id);
+    await loadTemplates();
+    setTemplateKey("seance");
+  };
+
   const save = async () => {
     await API.createNote({
       session_id: sessionId, source: recording ? "vocal" : "texte",
-      contenu_brut: raw, contenu_formate: formatted, template,
+      contenu_brut: raw, contenu_formate: formatted, template: selected?.label ?? templateKey,
     });
     setRaw(""); setFormatted(""); setInfo(""); loadNotes();
   };
@@ -241,22 +280,42 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
         <div className="card">
           <div className="row between">
             <strong>Saisie</strong>
-            <button className={recording ? "rec on" : "rec"} onClick={recording ? stopRec : startRec}>
-              {recording ? "⏹️ Stop" : "🎙️ Dicter"}
-            </button>
+            <span className="row" style={{ gap: 8 }}>
+              <label className="filebtn">
+                {importing ? "⏳ Transcription…" : "📁 Importer un audio"}
+                <input type="file" accept="audio/*" hidden onChange={onAudio} disabled={importing} />
+              </label>
+              <button className={recording ? "rec on" : "rec"} onClick={recording ? stopRec : startRec}>
+                {recording ? "⏹️ Stop" : "🎙️ Dicter"}
+              </button>
+            </span>
           </div>
           <textarea value={raw} onChange={(e) => setRaw(e.target.value)}
-            placeholder="Dictez (bouton micro) ou tapez la séance…" />
+            placeholder="Dictez, importez un audio, ou tapez la séance…" />
           {partial && <p className="partial">{partial}</p>}
           {info && <p className="muted small">{info}</p>}
+
+          <label className="small muted" style={{ display: "block", marginTop: 10 }}>Mise en forme</label>
           <div className="row">
-            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-              <option value="seance">Compte-rendu de séance</option>
-              <option value="bilan">Bilan initial</option>
-              <option value="smart">Objectifs SMART</option>
+            <select value={templateKey} onChange={(e) => setTemplateKey(e.target.value)}>
+              {templates.map((t) => (
+                <option key={t.key} value={t.key}>{t.builtin ? "" : "★ "}{t.label}</option>
+              ))}
+              <option value="adhoc">✏️ Prompt personnalisé…</option>
             </select>
             <button onClick={doFormat} disabled={busy}>✨ Mettre en forme via IA</button>
           </div>
+          {adhoc && (
+            <>
+              <textarea value={customPrompt} onChange={(e) => setCustomPrompt(e.target.value)}
+                placeholder="Décrivez la mise en forme voulue (ex. « Résume en 5 points clés et liste les exercices à refaire à la maison »)…"
+                style={{ minHeight: 90 }} />
+              <button className="rec" onClick={savePrompt} style={{ marginTop: 8 }}>💾 Enregistrer ce prompt</button>
+            </>
+          )}
+          {selected && !selected.builtin && (
+            <button className="rec" onClick={deletePrompt} style={{ marginTop: 8 }}>🗑️ Supprimer ce prompt</button>
+          )}
           {err && <p className="err">{err}</p>}
         </div>
         <div className="card">
@@ -269,14 +328,39 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
       </div>
       <h2>Notes enregistrées</h2>
       <div className="list">
-        {notes.map((n) => (
-          <div key={n.id} className="card">
-            <div className="muted small">{n.cree_le} · {n.source} · {n.template}</div>
-            <NoteMd text={n.contenu_formate || n.contenu_brut} />
-          </div>
-        ))}
+        {notes.map((n) => <SavedNote key={n.id} note={n} onSaved={loadNotes} />)}
         {notes.length === 0 && <p className="muted">Aucune note enregistrée.</p>}
       </div>
     </>
+  );
+}
+
+function SavedNote({ note, onSaved }: { note: API.Note; onSaved: () => void }) {
+  const original = note.contenu_formate || note.contenu_brut;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(original);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    try { await API.updateNote(note.id, text); setEditing(false); onSaved(); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="card">
+      <div className="row between">
+        <div className="muted small">{note.cree_le} · {note.source} · {note.template}</div>
+        {!editing
+          ? <button className="rec" onClick={() => { setText(original); setEditing(true); }}>✏️ Éditer</button>
+          : <span className="row" style={{ gap: 8 }}>
+              <button onClick={save} disabled={busy}>💾 Enregistrer</button>
+              <button className="rec" onClick={() => setEditing(false)}>Annuler</button>
+            </span>}
+      </div>
+      {editing
+        ? <textarea value={text} onChange={(e) => setText(e.target.value)} />
+        : <NoteMd text={original} />}
+    </div>
   );
 }

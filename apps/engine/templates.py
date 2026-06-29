@@ -68,14 +68,12 @@ Pour chaque objectif évoqué dans la transcription, détaille :
 }
 
 
-def build_user_message(template_key: str, transcription: str,
+def build_user_message(gabarit: str, transcription: str,
                        patient: str = "", date: str = "") -> str:
-    if template_key not in TEMPLATES:
-        template_key = "seance"
-    gabarit = TEMPLATES[template_key]["gabarit"]
-    gabarit = gabarit.replace("{{patient}}", patient or "Non renseigné")
-    gabarit = gabarit.replace("{{date}}", date or "Non renseignée")
+    """Assemble le message utilisateur à partir d'une consigne/gabarit (prédéfini OU libre)."""
+    g = gabarit.replace("{{patient}}", patient or "Non renseigné")
+    g = g.replace("{{date}}", date or "Non renseignée")
     return (
-        f"GABARIT À REMPLIR :\n{gabarit}\n\n"
-        f"TRANSCRIPTION BRUTE :\n\"\"\"\n{transcription.strip()}\n\"\"\""
+        f"CONSIGNE / GABARIT À SUIVRE :\n{g}\n\n"
+        f"TRANSCRIPTION / TEXTE BRUT :\n\"\"\"\n{transcription.strip()}\n\"\"\""
     )

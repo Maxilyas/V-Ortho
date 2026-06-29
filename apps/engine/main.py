@@ -8,14 +8,16 @@ Auth : la base est verrouillée tant qu'aucune passphrase n'a déverrouillé la 
 Les routes cliniques renvoient 423 si verrouillé. En dev, VORTHO_PASSPHRASE déverrouille
 automatiquement au démarrage.
 """
+import asyncio
 import os
 
-from fastapi import Depends, FastAPI, HTTPException, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import crypto
 import db
+import stt_whisper
 from llm import OLLAMA_MODEL, format_note
 from templates import SYSTEM_PROMPT, TEMPLATES, build_user_message
 
@@ -27,7 +29,6 @@ app.add_middleware(
 )
 
 db.init_db()
-# Dev : déverrouillage auto si la passphrase est fournie en variable d'env.
 if os.environ.get("VORTHO_PASSPHRASE"):
     crypto.unlock(os.environ["VORTHO_PASSPHRASE"])
 
@@ -61,11 +62,21 @@ class NoteIn(BaseModel):
     template: str = ""
 
 
+class NoteUpdate(BaseModel):
+    contenu_formate: str
+
+
 class FormatRequest(BaseModel):
-    template: str = "seance"
+    gabarit: str = ""          # consigne/structure à suivre (prédéfinie OU libre)
+    template: str = "seance"   # fallback si gabarit vide
     text: str
     patient: str = ""
     date: str = ""
+
+
+class TemplateIn(BaseModel):
+    label: str
+    gabarit: str
 
 
 class UnlockReq(BaseModel):
@@ -97,7 +108,7 @@ def auth_lock():
     return {"unlocked": False}
 
 
-# ---------- Patients (verrouillés) ----------
+# ---------- Patients ----------
 @app.get("/api/patients", dependencies=GUARD)
 def patients():
     return db.list_patients()
@@ -121,7 +132,7 @@ def patient_sessions(pid: int):
     return db.list_sessions(pid)
 
 
-# ---------- Sessions (verrouillées) ----------
+# ---------- Sessions ----------
 @app.post("/api/sessions", dependencies=GUARD)
 def add_session(s: SessionIn):
     return db.create_session(s.patient_id, s.type)
@@ -132,23 +143,59 @@ def session_notes(sid: int):
     return db.list_notes(sid)
 
 
-# ---------- Notes (verrouillées) ----------
+# ---------- Notes ----------
 @app.post("/api/notes", dependencies=GUARD)
 def add_note(n: NoteIn):
     return db.create_note(n.model_dump())
 
 
-# ---------- LLM ----------
+@app.put("/api/notes/{nid}", dependencies=GUARD)
+def edit_note(nid: int, n: NoteUpdate):
+    updated = db.update_note(nid, n.contenu_formate)
+    if not updated:
+        raise HTTPException(404, "Note introuvable")
+    return updated
+
+
+# ---------- Templates (prédéfinis + personnalisés) ----------
 @app.get("/api/templates")
 def templates_list():
-    return {k: v["label"] for k, v in TEMPLATES.items()}
+    items = [{"key": k, "label": v["label"], "gabarit": v["gabarit"], "builtin": True}
+             for k, v in TEMPLATES.items()]
+    for t in db.list_custom_templates():
+        items.append({"key": f"custom:{t['id']}", "label": t["label"],
+                      "gabarit": t["gabarit"], "builtin": False, "id": t["id"]})
+    return items
 
 
+@app.post("/api/templates", dependencies=GUARD)
+def create_template(t: TemplateIn):
+    return db.create_custom_template(t.label, t.gabarit)
+
+
+@app.delete("/api/templates/{tid}", dependencies=GUARD)
+def delete_template(tid: int):
+    db.delete_custom_template(tid)
+    return {"deleted": tid}
+
+
+# ---------- LLM ----------
 @app.post("/api/format", dependencies=GUARD)
 async def format_ep(req: FormatRequest):
-    user = build_user_message(req.template, req.text, req.patient, req.date)
+    gabarit = req.gabarit.strip() or TEMPLATES.get(req.template, TEMPLATES["seance"])["gabarit"]
+    user = build_user_message(gabarit, req.text, req.patient, req.date)
     note = await format_note(SYSTEM_PROMPT, user)
     return {"note": note, "model": OLLAMA_MODEL}
+
+
+# ---------- Transcription d'un fichier audio (différé) ----------
+@app.post("/api/transcribe", dependencies=GUARD)
+async def transcribe_audio(request: Request):
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Aucun audio reçu")
+    text = await asyncio.to_thread(stt_whisper.transcribe_file_bytes, data)
+    return {"text": text}
 
 
 # ---------- STT temps réel ----------

@@ -103,3 +103,33 @@ def create_note(n: dict) -> dict:
         )
         r = c.execute("SELECT * FROM notes WHERE id=?", (cur.lastrowid,)).fetchone()
         return _note_row(r)
+
+
+def update_note(note_id: int, contenu_formate: str) -> dict | None:
+    with get_conn() as c:
+        c.execute("UPDATE notes SET contenu_formate=? WHERE id=?",
+                  (encrypt(contenu_formate), note_id))
+        r = c.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+        return _note_row(r) if r else None
+
+
+# --- Templates/prompts personnalisés ---
+def list_custom_templates() -> list[dict]:
+    with get_conn() as c:
+        rows = c.execute("SELECT * FROM custom_templates ORDER BY label").fetchall()
+        return [dict(r) for r in rows]
+
+
+def create_custom_template(label: str, gabarit: str) -> dict:
+    with get_conn() as c:
+        cur = c.execute(
+            "INSERT INTO custom_templates(label,gabarit,cree_le) VALUES(?,?,?)",
+            (label, gabarit, _now()),
+        )
+        r = c.execute("SELECT * FROM custom_templates WHERE id=?", (cur.lastrowid,)).fetchone()
+        return dict(r)
+
+
+def delete_custom_template(tid: int) -> None:
+    with get_conn() as c:
+        c.execute("DELETE FROM custom_templates WHERE id=?", (tid,))

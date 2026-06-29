@@ -25,11 +25,26 @@ export const createSession = (patient_id: number, type: string): Promise<Session
 export const getNotes = (sid: number): Promise<Note[]> => api(`/sessions/${sid}/notes`);
 export const createNote = (n: Partial<Note>): Promise<Note> =>
   api("/notes", { method: "POST", body: JSON.stringify(n) });
-export const getTemplates = (): Promise<Record<string, string>> => api("/templates");
+export type Template = { key: string; label: string; gabarit: string; builtin: boolean; id?: number };
+export const getTemplates = (): Promise<Template[]> => api("/templates");
+export const createTemplate = (label: string, gabarit: string): Promise<{ id: number; label: string; gabarit: string }> =>
+  api("/templates", { method: "POST", body: JSON.stringify({ label, gabarit }) });
+export const deleteTemplate = (id: number) => api(`/templates/${id}`, { method: "DELETE" });
+
 export const formatNote = (body: {
-  template: string; text: string; patient?: string; date?: string;
+  gabarit?: string; template?: string; text: string; patient?: string; date?: string;
 }): Promise<{ note: string; model: string }> =>
   api("/format", { method: "POST", body: JSON.stringify(body) });
+
+export const updateNote = (id: number, contenu_formate: string): Promise<Note> =>
+  api(`/notes/${id}`, { method: "PUT", body: JSON.stringify({ contenu_formate }) });
+
+// Upload brut d'un fichier audio -> transcription
+export async function transcribeAudio(file: File): Promise<{ text: string }> {
+  const r = await fetch("/api/transcribe", { method: "POST", body: file });
+  if (!r.ok) throw new Error(`${r.status} — ${await r.text()}`);
+  return r.json();
+}
 
 // --- Déverrouillage ---
 export const authStatus = (): Promise<{ initialized: boolean; unlocked: boolean }> =>

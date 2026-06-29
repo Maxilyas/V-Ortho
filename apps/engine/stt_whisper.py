@@ -68,6 +68,23 @@ def get_model():
     raise RuntimeError("Chargement de Whisper impossible — " + " | ".join(errors))
 
 
+def transcribe_file_bytes(data: bytes) -> str:
+    """Transcrit un fichier audio complet (mp3/m4a/wav/ogg…) — décodage via PyAV (faster-whisper)."""
+    import tempfile
+    model = get_model()
+    with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+        f.write(data)
+        path = f.name
+    try:
+        segments, _ = model.transcribe(path, language=LANG, beam_size=1, vad_filter=True)
+        return "".join(s.text for s in segments).strip()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
 class WhisperEngine:
     def __init__(self):
         self.buf = np.zeros(0, dtype=np.float32)

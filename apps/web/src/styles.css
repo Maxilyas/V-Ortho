@@ -73,3 +73,8 @@ button.rec.on { background: var(--danger); }
 .unlock h1 { font-size: 19px; margin: 0 0 8px; }
 .unlock input { width: 100%; }
 .unlock button { width: 100%; }
+
+/* Bouton d'import de fichier (label stylé en bouton) */
+.filebtn { display: inline-flex; align-items: center; gap: 6px; background: #2a2f3b; color: #fff;
+  border-radius: 9px; padding: 10px 16px; cursor: pointer; font-size: 14px; white-space: nowrap; }
+.filebtn:has(input:disabled) { opacity: .6; cursor: progress; }

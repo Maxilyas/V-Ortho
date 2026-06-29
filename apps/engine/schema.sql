@@ -29,5 +29,13 @@ CREATE TABLE IF NOT EXISTS notes (
   cree_le         TEXT
 );
 
+-- Prompts/gabarits personnalisés réutilisables (pas de donnée patient -> non chiffré)
+CREATE TABLE IF NOT EXISTS custom_templates (
+  id      INTEGER PRIMARY KEY,
+  label   TEXT NOT NULL,
+  gabarit TEXT NOT NULL,
+  cree_le TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_patient ON sessions(patient_id);
 CREATE INDEX IF NOT EXISTS idx_notes_session   ON notes(session_id);
