@@ -1,9 +1,11 @@
 """Self-test : CRUD + preuve du chiffrement au repos (sans serveur)."""
 import sqlite3
 
+import crypto
 import db
 
 db.init_db()
+crypto.unlock("selftest-passphrase")  # déverrouille (définit la passphrase au 1er run)
 p = db.create_patient({"prenom": "Lucas", "nom": "M."})
 s = db.create_session(p["id"], "seance")
 n = db.create_note({

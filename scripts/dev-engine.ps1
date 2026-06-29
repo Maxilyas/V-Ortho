@@ -12,9 +12,10 @@ if (-not (Test-Path .venv)) {
 if (-not $env:STT_ENGINE)   { $env:STT_ENGINE = "whisper" }
 if (-not $env:WHISPER_MODEL) { $env:WHISPER_MODEL = "small" }
 if (-not $env:OLLAMA_MODEL)  { $env:OLLAMA_MODEL = "qwen3.5:9b" }
-if (-not $env:VORTHO_PASSPHRASE) {
-  Write-Host "⚠️  VORTHO_PASSPHRASE non défini : clé de chiffrement de DEV (non sûre)." -ForegroundColor Yellow
-  Write-Host "    Pour de vraies données : `$env:VORTHO_PASSPHRASE = '...' avant de lancer." -ForegroundColor Yellow
+if ($env:VORTHO_PASSPHRASE) {
+  Write-Host "Déverrouillage automatique (VORTHO_PASSPHRASE défini — mode dev)." -ForegroundColor Yellow
+} else {
+  Write-Host "Déverrouillage via l'écran de l'application (phrase secrète au 1er lancement)." -ForegroundColor Cyan
 }
 
 Write-Host "Prérequis LLM : Ollama lancé (ollama serve) + modèle $env:OLLAMA_MODEL" -ForegroundColor Cyan

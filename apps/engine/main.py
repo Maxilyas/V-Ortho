@@ -1,31 +1,25 @@
 """
-Moteur local V-Ortho — sidecar unifié (STT + LLM + base chiffrée).
+Moteur local V-Ortho — sidecar unifié (STT + LLM + base chiffrée + déverrouillage).
 
 Lancement :
     uvicorn main:app --host 127.0.0.1 --port 8008
 
-Routes :
-    GET  /api/health
-    GET  /api/patients                 POST /api/patients
-    GET  /api/patients/{id}            GET  /api/patients/{id}/sessions
-    POST /api/sessions                GET  /api/sessions/{id}/notes
-    POST /api/notes
-    GET  /api/templates               POST /api/format
-    WS   /ws/stt
+Auth : la base est verrouillée tant qu'aucune passphrase n'a déverrouillé la clé.
+Les routes cliniques renvoient 423 si verrouillé. En dev, VORTHO_PASSPHRASE déverrouille
+automatiquement au démarrage.
 """
 import os
 
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+import crypto
 import db
 from llm import OLLAMA_MODEL, format_note
 from templates import SYSTEM_PROMPT, TEMPLATES, build_user_message
 
 app = FastAPI(title="V-Ortho Engine")
-
-# Le front en dev (Vite :5173) appelle l'engine (:8008). Local-only.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -33,6 +27,17 @@ app.add_middleware(
 )
 
 db.init_db()
+# Dev : déverrouillage auto si la passphrase est fournie en variable d'env.
+if os.environ.get("VORTHO_PASSPHRASE"):
+    crypto.unlock(os.environ["VORTHO_PASSPHRASE"])
+
+
+def require_unlock():
+    if not crypto.is_unlocked():
+        raise HTTPException(423, "Base verrouillée — déverrouillez d'abord.")
+
+
+GUARD = [Depends(require_unlock)]
 
 
 # ---------- Modèles d'entrée ----------
@@ -63,24 +68,47 @@ class FormatRequest(BaseModel):
     date: str = ""
 
 
-# ---------- Santé ----------
+class UnlockReq(BaseModel):
+    passphrase: str
+
+
+# ---------- Santé & Auth ----------
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "llm_model": OLLAMA_MODEL, "stt_engine": os.environ.get("STT_ENGINE", "whisper")}
+    return {"status": "ok", "llm_model": OLLAMA_MODEL,
+            "stt_engine": os.environ.get("STT_ENGINE", "whisper")}
 
 
-# ---------- Patients ----------
-@app.get("/api/patients")
+@app.get("/api/auth/status")
+def auth_status():
+    return {"initialized": crypto.is_initialized(), "unlocked": crypto.is_unlocked()}
+
+
+@app.post("/api/auth/unlock")
+def auth_unlock(req: UnlockReq):
+    if not crypto.unlock(req.passphrase):
+        raise HTTPException(401, "Phrase secrète incorrecte")
+    return {"unlocked": True, "initialized": crypto.is_initialized()}
+
+
+@app.post("/api/auth/lock")
+def auth_lock():
+    crypto.lock()
+    return {"unlocked": False}
+
+
+# ---------- Patients (verrouillés) ----------
+@app.get("/api/patients", dependencies=GUARD)
 def patients():
     return db.list_patients()
 
 
-@app.post("/api/patients")
+@app.post("/api/patients", dependencies=GUARD)
 def add_patient(p: PatientIn):
     return db.create_patient(p.model_dump())
 
 
-@app.get("/api/patients/{pid}")
+@app.get("/api/patients/{pid}", dependencies=GUARD)
 def patient(pid: int):
     p = db.get_patient(pid)
     if not p:
@@ -88,24 +116,24 @@ def patient(pid: int):
     return p
 
 
-@app.get("/api/patients/{pid}/sessions")
+@app.get("/api/patients/{pid}/sessions", dependencies=GUARD)
 def patient_sessions(pid: int):
     return db.list_sessions(pid)
 
 
-# ---------- Sessions ----------
-@app.post("/api/sessions")
+# ---------- Sessions (verrouillées) ----------
+@app.post("/api/sessions", dependencies=GUARD)
 def add_session(s: SessionIn):
     return db.create_session(s.patient_id, s.type)
 
 
-@app.get("/api/sessions/{sid}/notes")
+@app.get("/api/sessions/{sid}/notes", dependencies=GUARD)
 def session_notes(sid: int):
     return db.list_notes(sid)
 
 
-# ---------- Notes ----------
-@app.post("/api/notes")
+# ---------- Notes (verrouillées) ----------
+@app.post("/api/notes", dependencies=GUARD)
 def add_note(n: NoteIn):
     return db.create_note(n.model_dump())
 
@@ -116,7 +144,7 @@ def templates_list():
     return {k: v["label"] for k, v in TEMPLATES.items()}
 
 
-@app.post("/api/format")
+@app.post("/api/format", dependencies=GUARD)
 async def format_ep(req: FormatRequest):
     user = build_user_message(req.template, req.text, req.patient, req.date)
     note = await format_note(SYSTEM_PROMPT, user)

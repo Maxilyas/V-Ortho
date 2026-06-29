@@ -66,3 +66,10 @@ button.rec.on { background: var(--danger); }
 .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
 .md th { background: #0b0d11; }
 .md blockquote { border-left: 3px solid var(--line); margin: 8px 0; padding: 2px 12px; color: var(--muted); }
+
+/* Écran de déverrouillage */
+.unlock { display: flex; justify-content: center; padding-top: 8vh; }
+.unlock .card { width: 100%; max-width: 380px; }
+.unlock h1 { font-size: 19px; margin: 0 0 8px; }
+.unlock input { width: 100%; }
+.unlock button { width: 100%; }

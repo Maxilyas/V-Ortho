@@ -27,9 +27,13 @@ function NoteMd({ text }: { text: string }) {
 
 export function App() {
   const path = useHashRoute().replace(/^#/, "");
+  const [auth, setAuth] = useState<{ initialized: boolean; unlocked: boolean } | null>(null);
+  const refreshAuth = () =>
+    API.authStatus().then(setAuth).catch(() => setAuth({ initialized: false, unlocked: false }));
+  useEffect(() => { refreshAuth(); }, []);
+
   const mSession = path.match(/^\/session\/(\d+)/);
   const mPatient = path.match(/^\/patient\/(\d+)/);
-
   let view = <PatientsView />;
   if (mSession) {
     const pid = Number(new URLSearchParams(path.split("?")[1] || "").get("pid"));
@@ -38,13 +42,68 @@ export function App() {
     view = <PatientView patientId={Number(mPatient[1])} />;
   }
 
+  const doLock = async () => { await API.lock().catch(() => {}); refreshAuth(); };
+
   return (
     <div className="app">
       <header className="topbar">
         <span className="brand" onClick={() => go("/")}>🩺 V-Ortho</span>
-        <span className="local">● 100% local</span>
+        <span className="row" style={{ gap: 14 }}>
+          <span className="local">● 100% local</span>
+          {auth?.unlocked && <button className="rec" onClick={doLock}>🔒 Verrouiller</button>}
+        </span>
       </header>
-      <main className="wrap">{view}</main>
+      <main className="wrap">
+        {auth === null
+          ? <p className="muted">Chargement…</p>
+          : auth.unlocked
+            ? view
+            : <Unlock initialized={auth.initialized} onUnlocked={refreshAuth} />}
+      </main>
+    </div>
+  );
+}
+
+function Unlock({ initialized, onUnlocked }: { initialized: boolean; onUnlocked: () => void }) {
+  const [pass, setPass] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (!pass) { setErr("Saisissez une phrase secrète."); return; }
+    if (!initialized && pass !== confirm) { setErr("Les deux saisies diffèrent."); return; }
+    setBusy(true);
+    try {
+      await API.unlock(pass);
+      onUnlocked();
+    } catch {
+      setErr(initialized ? "Phrase secrète incorrecte." : "Échec du déverrouillage.");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="unlock">
+      <form className="card" onSubmit={submit}>
+        <h1>{initialized ? "🔒 Déverrouiller" : "🔐 Créer votre phrase secrète"}</h1>
+        <p className="muted small">
+          {initialized
+            ? "Saisissez votre phrase secrète pour accéder aux dossiers chiffrés."
+            : "Cette phrase chiffre toutes vos données localement. Elle n'est stockée nulle part et ne peut pas être récupérée — notez-la précieusement."}
+        </p>
+        <input type="password" placeholder="Phrase secrète" value={pass} autoFocus
+          onChange={(e) => setPass(e.target.value)} />
+        {!initialized && (
+          <input type="password" placeholder="Confirmer la phrase secrète" value={confirm}
+            style={{ marginTop: 8 }} onChange={(e) => setConfirm(e.target.value)} />
+        )}
+        <button disabled={busy} style={{ marginTop: 12 }}>
+          {initialized ? "Déverrouiller" : "Créer et déverrouiller"}
+        </button>
+        {err && <p className="err">{err}</p>}
+      </form>
     </div>
   );
 }

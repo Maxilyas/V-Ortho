@@ -30,3 +30,10 @@ export const formatNote = (body: {
   template: string; text: string; patient?: string; date?: string;
 }): Promise<{ note: string; model: string }> =>
   api("/format", { method: "POST", body: JSON.stringify(body) });
+
+// --- Déverrouillage ---
+export const authStatus = (): Promise<{ initialized: boolean; unlocked: boolean }> =>
+  api("/auth/status");
+export const unlock = (passphrase: string) =>
+  api("/auth/unlock", { method: "POST", body: JSON.stringify({ passphrase }) });
+export const lock = () => api("/auth/lock", { method: "POST" });
