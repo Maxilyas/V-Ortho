@@ -62,6 +62,21 @@ export async function uploadDocument(pid: number, file: File): Promise<Document>
 }
 export const deleteDocument = (id: number) => api(`/documents/${id}`, { method: "DELETE" });
 
+// --- Export PDF ---
+export async function exportPdf(body: { markdown: string; title?: string; patient?: string; date?: string }): Promise<Blob> {
+  const r = await fetch("/api/export/pdf", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${r.status} — ${await r.text()}`);
+  return r.blob();
+}
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // --- Déverrouillage ---
 export const authStatus = (): Promise<{ initialized: boolean; unlocked: boolean }> =>
   api("/auth/status");

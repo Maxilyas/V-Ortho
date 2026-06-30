@@ -12,13 +12,14 @@ import asyncio
 import os
 from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import crypto
 import db
 import ocr
+import pdf_export
 import stt_whisper
 from llm import OLLAMA_MODEL, format_note
 from templates import SYSTEM_PROMPT, TEMPLATES, build_user_message
@@ -214,6 +215,21 @@ async def format_ep(req: FormatRequest):
     user = build_user_message(gabarit, req.text, req.patient, req.date)
     note = await format_note(SYSTEM_PROMPT, user)
     return {"note": note, "model": OLLAMA_MODEL}
+
+
+# ---------- Export PDF ----------
+class PdfRequest(BaseModel):
+    markdown: str
+    title: str = ""
+    patient: str = ""
+    date: str = ""
+
+
+@app.post("/api/export/pdf", dependencies=GUARD)
+def export_pdf(req: PdfRequest):
+    data = pdf_export.note_to_pdf(req.markdown, req.title, req.patient, req.date)
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="v-ortho.pdf"'})
 
 
 # ---------- Transcription d'un fichier audio (différé) ----------

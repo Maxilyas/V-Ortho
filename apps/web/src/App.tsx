@@ -15,6 +15,9 @@ function useHashRoute() {
   return hash;
 }
 const go = (h: string) => { location.hash = h; };
+const today = () => new Date().toLocaleDateString("fr-FR");
+const pdfFileName = (patient: string, date: string) =>
+  `V-Ortho_${patient}_${date}`.replace(/[^\w.-]+/g, "_") + ".pdf";
 
 function NoteMd({ text }: { text: string }) {
   if (!text) return null;
@@ -257,10 +260,19 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
   const [info, setInfo] = useState("");
   const [err, setErr] = useState("");
   const [notes, setNotes] = useState<API.Note[]>([]);
+  const [patientName, setPatientName] = useState("");
 
   const loadNotes = () => API.getNotes(sessionId).then(setNotes).catch(() => {});
   const loadTemplates = () => API.getTemplates().then(setTemplates).catch(() => {});
-  useEffect(() => { loadNotes(); loadTemplates(); }, [sessionId]);
+  useEffect(() => {
+    loadNotes(); loadTemplates();
+    API.getPatient(patientId).then((p) => setPatientName(`${p.nom} ${p.prenom}`)).catch(() => {});
+  }, [sessionId]);
+
+  const exportPdf = async (markdown: string, dateStr: string) => {
+    const blob = await API.exportPdf({ markdown, patient: patientName, date: dateStr });
+    API.downloadBlob(blob, pdfFileName(patientName || "note", dateStr));
+  };
 
   const selected = templates.find((t) => t.key === templateKey);
   const adhoc = templateKey === "adhoc";
@@ -377,21 +389,26 @@ function SessionView({ sessionId, patientId }: { sessionId: number; patientId: n
         <div className="card">
           <div className="row between">
             <strong>Compte-rendu <em>(brouillon à valider)</em></strong>
-            {formatted && !busy && <button onClick={save}>💾 Enregistrer</button>}
+            {formatted && !busy && (
+              <span className="row" style={{ gap: 8 }}>
+                <button className="rec" onClick={() => exportPdf(formatted, today())}>📄 PDF</button>
+                <button onClick={save}>💾 Enregistrer</button>
+              </span>
+            )}
           </div>
           <div>{busy ? <p className="muted">{formatted}</p> : <NoteMd text={formatted} />}</div>
         </div>
       </div>
       <h2>Notes enregistrées</h2>
       <div className="list">
-        {notes.map((n) => <SavedNote key={n.id} note={n} onSaved={loadNotes} />)}
+        {notes.map((n) => <SavedNote key={n.id} note={n} patientName={patientName} onSaved={loadNotes} />)}
         {notes.length === 0 && <p className="muted">Aucune note enregistrée.</p>}
       </div>
     </>
   );
 }
 
-function SavedNote({ note, onSaved }: { note: API.Note; onSaved: () => void }) {
+function SavedNote({ note, patientName, onSaved }: { note: API.Note; patientName: string; onSaved: () => void }) {
   const original = note.contenu_formate || note.contenu_brut;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(original);
@@ -402,13 +419,20 @@ function SavedNote({ note, onSaved }: { note: API.Note; onSaved: () => void }) {
     try { await API.updateNote(note.id, text); setEditing(false); onSaved(); }
     finally { setBusy(false); }
   };
+  const exportPdf = async () => {
+    const blob = await API.exportPdf({ markdown: original, patient: patientName, date: note.cree_le });
+    API.downloadBlob(blob, pdfFileName(patientName || "note", note.cree_le));
+  };
 
   return (
     <div className="card">
       <div className="row between">
         <div className="muted small">{note.cree_le} · {note.source} · {note.template}</div>
         {!editing
-          ? <button className="rec" onClick={() => { setText(original); setEditing(true); }}>✏️ Éditer</button>
+          ? <span className="row" style={{ gap: 8 }}>
+              <button className="rec" onClick={exportPdf}>📄 PDF</button>
+              <button className="rec" onClick={() => { setText(original); setEditing(true); }}>✏️ Éditer</button>
+            </span>
           : <span className="row" style={{ gap: 8 }}>
               <button onClick={save} disabled={busy}>💾 Enregistrer</button>
               <button className="rec" onClick={() => setEditing(false)}>Annuler</button>
