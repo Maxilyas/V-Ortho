@@ -33,6 +33,8 @@ V-Ortho/
 - **Python 3.13** (`py -3.13`) — pas 3.14 (wheels ML indisponibles)
 - **Node 18+**
 - **Ollama** + un modèle : `ollama pull qwen3.5:9b`
+- **OCR images (optionnel)** : `winget install UB-Mannheim.TesseractOCR` puis `./scripts/setup-ocr.ps1`
+  (télécharge les packs `fra`/`eng`). Les PDF avec couche texte fonctionnent **sans** Tesseract.
 
 ## Lancer en dev
 ```powershell

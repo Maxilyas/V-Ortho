@@ -37,5 +37,17 @@ CREATE TABLE IF NOT EXISTS custom_templates (
   cree_le TEXT
 );
 
+-- Documents importés (PDF/images) + texte extrait (OCR). Original chiffré sur disque.
+CREATE TABLE IF NOT EXISTS documents (
+  id            INTEGER PRIMARY KEY,
+  patient_id    INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  nom_fichier   TEXT NOT NULL,
+  type_mime     TEXT,
+  texte_extrait TEXT,            -- chiffré au repos
+  methode       TEXT,            -- 'pdf-text' | 'ocr' | 'mixte'
+  importe_le    TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_patient ON sessions(patient_id);
 CREATE INDEX IF NOT EXISTS idx_notes_session   ON notes(session_id);
+CREATE INDEX IF NOT EXISTS idx_documents_patient ON documents(patient_id);

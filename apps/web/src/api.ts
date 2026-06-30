@@ -46,6 +46,22 @@ export async function transcribeAudio(file: File): Promise<{ text: string }> {
   return r.json();
 }
 
+// --- Documents (OCR) ---
+export type Document = {
+  id: number; patient_id: number; nom_fichier: string; type_mime: string;
+  texte_extrait: string; methode: string; importe_le: string;
+};
+export const getDocuments = (pid: number): Promise<Document[]> => api(`/patients/${pid}/documents`);
+export async function uploadDocument(pid: number, file: File): Promise<Document> {
+  const r = await fetch(`/api/patients/${pid}/documents`, {
+    method: "POST", body: file,
+    headers: { "X-Filename": encodeURIComponent(file.name) },
+  });
+  if (!r.ok) throw new Error(`${r.status} — ${await r.text()}`);
+  return r.json();
+}
+export const deleteDocument = (id: number) => api(`/documents/${id}`, { method: "DELETE" });
+
 // --- Déverrouillage ---
 export const authStatus = (): Promise<{ initialized: boolean; unlocked: boolean }> =>
   api("/auth/status");

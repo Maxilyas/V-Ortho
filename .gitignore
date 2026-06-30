@@ -13,6 +13,9 @@ apps/engine/data/
 *.db
 *.salt
 
+# Modèles OCR (binaires, téléchargés)
+apps/engine/tessdata/
+
 # Divers
 .DS_Store
 *.log

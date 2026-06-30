@@ -89,3 +89,15 @@ def decrypt(token: str) -> str:
         return _fernet.decrypt(token.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError):
         return ""
+
+
+def encrypt_bytes(data: bytes) -> bytes:
+    if _fernet is None:
+        raise RuntimeError("Base verrouillée")
+    return _fernet.encrypt(data)
+
+
+def decrypt_bytes(token: bytes) -> bytes:
+    if _fernet is None:
+        raise RuntimeError("Base verrouillée")
+    return _fernet.decrypt(token)

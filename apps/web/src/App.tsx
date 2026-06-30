@@ -182,6 +182,62 @@ function PatientView({ patientId }: { patientId: number }) {
         ))}
         {sessions.length === 0 && <p className="muted">Aucune séance.</p>}
       </div>
+      <DocumentsSection patientId={patientId} />
+    </>
+  );
+}
+
+function DocumentsSection({ patientId }: { patientId: number }) {
+  const [docs, setDocs] = useState<API.Document[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => API.getDocuments(patientId).then(setDocs).catch(() => {});
+  useEffect(() => { load(); }, [patientId]);
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true); setErr("");
+    try { await API.uploadDocument(patientId, file); load(); }
+    catch (e: any) { setErr(e.message); }
+    finally { setImporting(false); e.target.value = ""; }
+  };
+
+  const del = async (id: number) => {
+    if (!window.confirm("Supprimer ce document ?")) return;
+    await API.deleteDocument(id); load();
+  };
+
+  return (
+    <>
+      <div className="row between" style={{ marginTop: 28 }}>
+        <h2 style={{ margin: 0 }}>Documents</h2>
+        <label className="filebtn">
+          {importing ? "⏳ Analyse…" : "📄 Importer (PDF / image)"}
+          <input type="file" accept=".pdf,image/*" hidden onChange={onFile} disabled={importing} />
+        </label>
+      </div>
+      {err && <p className="err">{err}</p>}
+      <div className="list" style={{ marginTop: 10 }}>
+        {docs.map((d) => (
+          <div key={d.id} className="card">
+            <div className="row between">
+              <strong>📄 {d.nom_fichier}</strong>
+              <span className="row" style={{ gap: 8 }}>
+                <span className="tag">{d.methode}</span>
+                <button className="rec" onClick={() => del(d.id)}>🗑️</button>
+              </span>
+            </div>
+            {d.texte_extrait
+              ? <details>
+                  <summary className="muted small">Texte extrait ({d.texte_extrait.length} car.)</summary>
+                  <pre className="note">{d.texte_extrait}</pre>
+                </details>
+              : <p className="muted small">Aucun texte extrait.</p>}
+          </div>
+        ))}
+        {docs.length === 0 && <p className="muted">Aucun document importé.</p>}
+      </div>
     </>
   );
 }

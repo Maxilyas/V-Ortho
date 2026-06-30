@@ -5,7 +5,7 @@ import datetime
 import pathlib
 import sqlite3
 
-from crypto import decrypt, encrypt
+from crypto import decrypt, encrypt, encrypt_bytes
 
 BASE = pathlib.Path(__file__).parent
 DATA_DIR = BASE / "data"
@@ -133,3 +133,45 @@ def create_custom_template(label: str, gabarit: str) -> dict:
 def delete_custom_template(tid: int) -> None:
     with get_conn() as c:
         c.execute("DELETE FROM custom_templates WHERE id=?", (tid,))
+
+
+# --- Documents (OCR) ---
+DOCS_DIR = DATA_DIR / "documents"
+
+
+def _doc_row(r) -> dict:
+    d = dict(r)
+    d["texte_extrait"] = decrypt(d.get("texte_extrait", ""))
+    return d
+
+
+def list_documents(pid: int) -> list[dict]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM documents WHERE patient_id=? ORDER BY importe_le DESC", (pid,)
+        ).fetchall()
+        return [_doc_row(r) for r in rows]
+
+
+def create_document(pid: int, nom_fichier: str, type_mime: str,
+                    texte_extrait: str, methode: str, original: bytes) -> dict:
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    with get_conn() as c:
+        cur = c.execute(
+            "INSERT INTO documents(patient_id,nom_fichier,type_mime,texte_extrait,methode,importe_le) "
+            "VALUES(?,?,?,?,?,?)",
+            (pid, nom_fichier, type_mime, encrypt(texte_extrait), methode, _now()),
+        )
+        did = cur.lastrowid
+        (DOCS_DIR / f"{did}.enc").write_bytes(encrypt_bytes(original))
+        r = c.execute("SELECT * FROM documents WHERE id=?", (did,)).fetchone()
+        return _doc_row(r)
+
+
+def delete_document(did: int) -> None:
+    with get_conn() as c:
+        c.execute("DELETE FROM documents WHERE id=?", (did,))
+    try:
+        (DOCS_DIR / f"{did}.enc").unlink()
+    except OSError:
+        pass

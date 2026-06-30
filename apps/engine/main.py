@@ -10,6 +10,7 @@ automatiquement au démarrage.
 """
 import asyncio
 import os
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 
 import crypto
 import db
+import ocr
 import stt_whisper
 from llm import OLLAMA_MODEL, format_note
 from templates import SYSTEM_PROMPT, TEMPLATES, build_user_message
@@ -130,6 +132,32 @@ def patient(pid: int):
 @app.get("/api/patients/{pid}/sessions", dependencies=GUARD)
 def patient_sessions(pid: int):
     return db.list_sessions(pid)
+
+
+# ---------- Documents (OCR) ----------
+@app.get("/api/patients/{pid}/documents", dependencies=GUARD)
+def patient_documents(pid: int):
+    return db.list_documents(pid)
+
+
+@app.post("/api/patients/{pid}/documents", dependencies=GUARD)
+async def upload_document(pid: int, request: Request):
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Aucun fichier reçu")
+    filename = unquote(request.headers.get("X-Filename", "document"))
+    try:
+        result = await asyncio.to_thread(ocr.extract_text, data, filename)
+    except Exception as e:
+        raise HTTPException(422, str(e))
+    return db.create_document(pid, filename, request.headers.get("Content-Type", ""),
+                              result["text"], result["method"], data)
+
+
+@app.delete("/api/documents/{did}", dependencies=GUARD)
+def remove_document(did: int):
+    db.delete_document(did)
+    return {"deleted": did}
 
 
 # ---------- Sessions ----------
